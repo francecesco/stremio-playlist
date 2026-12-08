@@ -152,3 +152,81 @@ test('il messaggio d\'errore non contiene mai la chiave', async () => {
     return true;
   });
 });
+
+// --- Allineamento all'avvio, con nuovi tentativi ---
+
+const { syncAtStartup } = require('../src/stremio-account');
+
+function startupWith(outcomes) {
+  const log = { attempts: 0, sleeps: [], messages: [], manifests: [] };
+  let revision = 0;
+  const account = {
+    async sync(m) {
+      log.manifests.push(m);
+      const outcome = outcomes[log.attempts];
+      log.attempts += 1;
+      if (outcome) throw outcome;
+    },
+  };
+  const run = (options = {}) => syncAtStartup({
+    account,
+    manifest: () => manifest(revision += 1),
+    sleep: async (ms) => { log.sleeps.push(ms); },
+    log: (message) => log.messages.push(message),
+    ...options,
+  });
+  return { run, log };
+}
+
+const transient = () => Object.assign(new Error('L\'account Stremio non è raggiungibile.'), { code: 'stremio_sync_failed', transient: true });
+const permanent = () => Object.assign(new Error('Stremio ha rifiutato la richiesta: Session does not exist'), { code: 'stremio_sync_failed' });
+
+test('avvio: riesce al primo colpo, nessuna attesa', async () => {
+  const { run, log } = startupWith([null]);
+  assert.equal(await run(), true);
+  assert.equal(log.attempts, 1);
+  assert.deepEqual(log.sleeps, []);
+  assert.deepEqual(log.messages, ['Account Stremio allineato.']);
+});
+
+test('avvio: rete non pronta, ritenta dopo l’attesa e poi riesce con il manifest del momento', async () => {
+  const { run, log } = startupWith([transient(), transient(), null]);
+  assert.equal(await run({ delayMs: 10000 }), true);
+  assert.equal(log.attempts, 3);
+  assert.deepEqual(log.sleeps, [10000, 10000]);
+  assert.deepEqual(log.manifests.map((m) => m.version), ['1.0.1', '1.0.2', '1.0.3']);
+  assert.equal(log.messages.at(-1), 'Account Stremio allineato.');
+});
+
+test('avvio: errore che non passa da solo (chiave rifiutata) → nessun nuovo tentativo', async () => {
+  const { run, log } = startupWith([permanent(), null]);
+  assert.equal(await run(), false);
+  assert.equal(log.attempts, 1);
+  assert.deepEqual(log.sleeps, []);
+  assert.match(log.messages.at(-1), /Account Stremio non allineato: .*Session does not exist/);
+});
+
+test('avvio: rete assente a oltranza → si arrende dopo il numero di tentativi previsto', async () => {
+  const { run, log } = startupWith([transient(), transient(), transient(), transient()]);
+  assert.equal(await run({ attempts: 3 }), false);
+  assert.equal(log.attempts, 3);
+  assert.equal(log.sleeps.length, 2);
+  assert.match(log.messages.at(-1), /Account Stremio non allineato dopo 3 tentativi/);
+});
+
+test('rete assente e HTTP 5xx sono errori passeggeri; chiave rifiutata e addon assente no', async () => {
+  const cases = [
+    [() => { throw new TypeError('fetch failed'); }, true],
+    [() => json({}, 503), true],
+    [() => json({}, 401), undefined],
+    [() => json({ error: { message: 'Session does not exist' } }), undefined],
+    [() => json({ result: { addons: [] } }), undefined],
+  ];
+  for (const [addonCollectionGet, expected] of cases) {
+    const { account } = apiWith([], { addonCollectionGet });
+    await assert.rejects(account.sync(manifest(1)), (err) => {
+      assert.equal(err.transient, expected);
+      return true;
+    });
+  }
+});

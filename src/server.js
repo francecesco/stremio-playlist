@@ -6,7 +6,7 @@ const { createSelector } = require('./selector');
 const { createLlm } = require('./llm');
 const { createTmdb } = require('./tmdb');
 const { createAvailability } = require('./availability');
-const { createStremioAccount } = require('./stremio-account');
+const { createStremioAccount, syncAtStartup } = require('./stremio-account');
 
 function buildSelector(config) {
   if (config.selector === 'fixed') return createFixedSelector();
@@ -39,10 +39,7 @@ function main() {
     if (!account) return;
     // All'avvio l'account viene riallineato: lo stato può essere cambiato
     // mentre il servizio era fermo o la chiave non era ancora configurata.
-    account.sync(currentManifest({ config, store })).then(
-      () => console.log('Account Stremio allineato.'),
-      (err) => console.error(`Account Stremio non allineato: ${err.message}`),
-    );
+    syncAtStartup({ account, manifest: () => currentManifest({ config, store }) });
   });
 }
 

@@ -28,6 +28,8 @@ aggiorna() {
   fi
 
   PRIMA=$(git rev-parse --short HEAD)
+  # L'istante di partenza, per leggere nei log solo le righe di questo avvio.
+  INIZIO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   echo "==> Scarico aggiornamenti da GitHub..."
   # `--ff-only`: sul NAS non si scrive codice. Se la copia locale è divergente lo
@@ -63,8 +65,11 @@ aggiorna() {
   echo ""
   if [ "$PRONTO" = 1 ]; then
     echo "✓ Playlist a tema aggiornato a $DOPO e in linea."
-    # L'esito dell'allineamento dell'account Stremio, se configurato.
-    docker compose logs --tail 5 stremio-playlist 2>/dev/null | grep -E "Account Stremio" | sed 's/^.*| /    /' || true
+    # L'esito dell'allineamento dell'account Stremio, se configurato. Solo le
+    # righe di questo avvio: se l'immagine non è cambiata il container non
+    # riparte, e quelle vecchie racconterebbero un avvio passato.
+    docker compose logs --since "$INIZIO" stremio-playlist 2>/dev/null | grep -E "Account Stremio" | sed 's/^.*| /    /' \
+      || echo "    (il container non è ripartito: il codice in esecuzione era già questo)"
   else
     echo "✗ Il servizio non risponde dopo due minuti. Ultime righe del log:"
     docker compose logs --tail 30 stremio-playlist 2>/dev/null || true

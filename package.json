@@ -1,0 +1,22 @@
+{
+  "name": "stremio-playlist",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Addon Stremio che crea righe a tema su richiesta",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/",
+    "deploy": "bash scripts/deploy.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

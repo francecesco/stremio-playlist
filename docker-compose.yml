@@ -1,0 +1,16 @@
+services:
+  stremio-playlist:
+    build: .
+    # Inoltra i segnali a Node, così l'arresto del container è immediato
+    init: true
+    ports:
+      - "10010:10010"
+    # Tutta la configurazione sta in .env (non versionato): vedi .env.example
+    env_file: .env
+    environment:
+      PORT: 10010
+      STATE_FILE: /app/state/playlists.json
+    volumes:
+      # Le playlist sopravvivono a riavvii e deploy
+      - ./state:/app/state
+    restart: unless-stopped

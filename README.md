@@ -1,0 +1,208 @@
+# stremio-playlist
+
+Addon Stremio che crea **righe a tema** nella home, su richiesta.
+
+Scrivi un tema ("natale", "western classici", "Disney anni 90") e l'addon prepara
+una playlist di 10-12 titoli tra film, film d'animazione e serie. Ogni playlist
+compare in Stremio come riga a sé, con il nome del tema. Le playlist convivono e
+restano finché non le elimini; senza playlist l'addon non mostra nessuna riga.
+
+L'addon fornisce solo l'elenco dei titoli: schede e locandine arrivano da
+Cinemeta, gli stream dagli addon di streaming che hai già installato.
+
+## Come sceglie i titoli
+
+1. Un modello linguistico propone circa 30 candidati adatti al tema.
+2. Ogni candidato viene cercato su [TMDB](https://www.themoviedb.org/) e
+   tradotto in un ID IMDb; quelli non trovati vengono scartati.
+3. Ogni titolo viene chiesto agli addon di streaming configurati, con la stessa
+   richiesta che farebbe Stremio. Resta in playlist solo se torna almeno uno
+   stream (per le serie si controlla il primo episodio).
+4. Si tengono i primi 12 che superano tutti i controlli. Con meno di 5 la
+   playlist non viene creata.
+
+Il modello propone titoli a memoria, e la sua memoria si ferma a quando è stato
+addestrato: delle uscite più recenti non sa nulla. Per questo, quando il tema
+si può descrivere con un genere e un periodo ("horror del 2026", "commedie
+italiane di quest'anno"), il modello restituisce anche quel filtro, e i titoli
+che non conosce vengono presi dal catalogo di TMDB, dal più popolare. Valgono
+gli stessi controlli dei punti 2 e 3. Per i temi che non sono un genere o un
+periodo ("natale", "Disney anni 90") continua a decidere solo il modello.
+
+Per le serie TMDB usa meno generi dei film: horror, thriller, romantico,
+storico e musicale non esistono, e per quei temi il catalogo completa solo con
+film.
+
+Creare una playlist richiede quindi un po' di tempo: anche un minuto o più,
+secondo quanto è veloce l'addon di streaming.
+
+## Avvio
+
+Servono Docker e Docker Compose.
+
+```bash
+cp .env.example .env     # poi compila i valori
+docker compose up -d --build
+```
+
+Stremio installa addon solo via HTTPS: il servizio va esposto con un reverse
+proxy o un tunnel su un proprio hostname. Fa eccezione `http://127.0.0.1`, che
+basta per provare l'addon sull'app installata nella stessa macchina.
+
+### Variabili d'ambiente
+
+| Variabile | Predefinito | Descrizione |
+|---|---|---|
+| `PORT` | `10010` | Porta di ascolto |
+| `STATE_FILE` | `./state/playlists.json` | File in cui sono salvate le playlist |
+| `ADDON_SECRET` | — | **Obbligatoria.** Segmento segreto dell'URL dell'addon: almeno 16 caratteri, solo lettere, cifre, `_` e `-` |
+| `API_SECRET` | — | **Obbligatoria.** Segreto richiesto dalla pagina di gestione e dall'API, almeno 16 caratteri |
+| `CATALOG_MODE` | `mixed` | `mixed`: una riga per playlist con film e serie insieme. `split`: una riga per i film e una "· Serie" per le serie |
+| `SELECTOR` | `real` | `real`: titoli scelti e verificati. `fixed`: sei titoli fissi, per prove e sviluppo |
+| `TMDB_API_KEY` | — | Chiave API v3 di TMDB |
+| `LLM_BASE_URL` | — | Indirizzo base di un endpoint compatibile con "chat completions" |
+| `LLM_API_KEY` | — | Chiave del modello linguistico |
+| `LLM_MODEL` | — | Nome del modello |
+| `STREAM_ADDON_URLS` | — | Addon di streaming da interrogare, separati da virgola |
+| `STREAM_TIMEOUT_MS` | `20000` | Tempo massimo per ogni verifica di disponibilità |
+| `STREMIO_AUTH_KEY` | — | Chiave di sessione dell'account Stremio: vedi [Quando si aggiornano le righe](#quando-si-aggiornano-le-righe) |
+
+Le sei da `TMDB_API_KEY` a `STREAM_TIMEOUT_MS` servono solo con `SELECTOR=real`. Per generare i due segreti:
+`openssl rand -hex 16`.
+
+### Modello linguistico: Gemini o Groq
+
+Entrambi offrono un endpoint compatibile, quindi per passare dall'uno all'altro
+basta cambiare tre variabili.
+
+| | `LLM_BASE_URL` | `LLM_MODEL` |
+|---|---|---|
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | un modello "flash" dall'elenco su ai.google.dev |
+| Groq | `https://api.groq.com/openai/v1` | per esempio `openai/gpt-oss-120b`: i nomi cambiano, controlla l'elenco su console.groq.com |
+
+### Addon di streaming
+
+`STREAM_ADDON_URLS` contiene gli indirizzi base degli addon, cioè l'indirizzo con
+cui li hai installati in Stremio **senza** `/manifest.json` finale:
+
+```
+STREAM_ADDON_URLS=https://stream.example.com/%7B%22lang%22%3A%22it%22%7D
+```
+
+Se l'addon di streaming gira sulla stessa macchina conviene usare il suo
+indirizzo in rete locale. Per aggiungerne altri, separali con una virgola: un
+titolo passa se almeno uno di essi lo fornisce.
+
+## Installazione in Stremio
+
+Aggiungi l'addon dal suo indirizzo:
+
+```
+https://<hostname>/<ADDON_SECRET>/manifest.json
+```
+
+Il segmento segreto fa sì che le tue playlist non siano visibili a chi conosce
+solo l'hostname.
+
+L'indirizzo completo si trova anche nella pagina di gestione, dopo aver
+inserito `API_SECRET`: il pulsante "Copia" lo mette negli appunti e "Apri in
+Stremio" porta direttamente alla finestra di installazione.
+
+### Quando si aggiornano le righe
+
+Le righe della home corrispondono ai cataloghi dichiarati dal manifest
+dell'addon. Stremio ne salva una copia nell'account al momento
+dell'installazione e non la rilegge più, nemmeno riaprendo l'app: da solo,
+quindi, l'addon mostrerebbe una playlist nuova solo dopo essere stato
+disinstallato e reinstallato.
+
+Per questo il servizio può aggiornare quella copia direttamente nell'account.
+Con `STREMIO_AUTH_KEY` impostata, dopo ogni creazione o eliminazione (e a ogni
+avvio) il servizio:
+
+- scrive nell'account il manifest aggiornato: la riga compare o sparisce da
+  sola nel giro di poco, al più tardi riaprendo l'app;
+- porta l'addon al primo posto tra quelli installati, così le sue righe stanno
+  in cima alla home. Gli altri addon restano invariati e nello stesso ordine.
+
+Se l'aggiornamento dell'account non riesce, la playlist resta comunque creata o
+eliminata: la risposta contiene un avviso (campo `warning`) e l'account viene
+riallineato alla prossima operazione o al prossimo avvio.
+
+Da sapere:
+
+- **L'addon va installato una volta a mano** dal suo indirizzo: il servizio
+  aggiorna la voce che trova nell'account, non la aggiunge.
+- **L'ordine nella home va sistemato una volta per dispositivo.** L'app tiene
+  una propria disposizione della home e non segue da sola il nuovo ordine degli
+  addon. Dove l'app ha nelle impostazioni una voce per ordinare la home (c'è
+  nell'app per Mac), metti lì l'addon in cima: da quel momento anche le
+  playlist nuove compaiono per prime. Altrimenti esci dall'account e rientra.
+- **La chiave dà accesso completo all'account Stremio**: trattala come una
+  password. Smette di valere se esci dall'account nella sessione da cui l'hai
+  presa.
+- L'API usata è quella dell'app di Stremio, non è documentata ufficialmente e
+  potrebbe cambiare.
+
+Per ottenere la chiave: accedi a <https://web.stremio.com>, apri la console del
+browser ed esegui
+
+```js
+JSON.parse(localStorage.profile).auth.key
+```
+
+Senza `STREMIO_AUTH_KEY` il servizio non tocca mai l'account.
+
+## Gestione delle playlist
+
+### Pagina web
+
+Apri `https://<hostname>/`, inserisci `API_SECRET` e usa il campo "Tema". Ogni
+playlist ha il suo pulsante "Elimina". Il segreto resta salvato nel browser
+finché non scegli di dimenticarlo.
+
+### API
+
+Tutte le richieste vogliono l'intestazione `Authorization: Bearer <API_SECRET>`.
+
+| Richiesta | Risposta |
+|---|---|
+| `POST /api/playlists` con `{"tema": "natale"}` | `201` e la playlist creata |
+| `GET /api/playlists` | `200` e l'elenco, la più recente per prima |
+| `GET /api/addon` | `200` e `{"manifestPath": "/<ADDON_SECRET>/manifest.json"}` |
+| `DELETE /api/playlists/<id>` | `204` |
+
+Se l'account Stremio non è stato aggiornato, la creazione risponde comunque
+`201` con in più il campo `warning`, e l'eliminazione risponde `200` con
+`{"warning": "<spiegazione>"}`.
+
+```bash
+curl -X POST https://<hostname>/api/playlists \
+  -H "Authorization: Bearer $API_SECRET" \
+  -H 'Content-Type: application/json' \
+  -d '{"tema": "natale"}'
+```
+
+Gli errori hanno la forma `{"error": "<codice>", "message": "<spiegazione>"}`:
+
+| Stato | Codice | Significato |
+|---|---|---|
+| 400 | `invalid_theme` | Tema assente, vuoto o oltre 200 caratteri |
+| 401 | `unauthorized` | Segreto mancante o sbagliato |
+| 404 | `not_found` | Playlist inesistente |
+| 409 | `busy` | Un'altra creazione è in corso |
+| 413 | `too_large` | Richiesta troppo grande |
+| 422 | `too_few_titles` | Meno di 5 titoli disponibili per il tema |
+| 500 | `internal` | Errore imprevisto: la playlist non è stata creata |
+| 502 | `llm_failed`, `tmdb_failed` | Il modello linguistico o TMDB non hanno risposto, o la risposta del modello non era utilizzabile |
+| 503 | `streaming_unreachable` | Nessun addon di streaming ha risposto |
+
+## Sviluppo
+
+```bash
+npm install
+npm test
+SELECTOR=fixed ADDON_SECRET=$(openssl rand -hex 16) API_SECRET=$(openssl rand -hex 16) npm start
+```
+
+Serve Node 20 o successivo. Con `SELECTOR=fixed` non servono chiavi esterne.

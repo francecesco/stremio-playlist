@@ -53,7 +53,7 @@ basta per provare l'addon sull'app installata nella stessa macchina.
 
 | Variabile | Predefinito | Descrizione |
 |---|---|---|
-| `PORT` | `10010` | Porta di ascolto |
+| `PORT` | `10010` | Porta su cui il servizio è raggiungibile. Con Docker Compose è quella pubblicata sulla macchina |
 | `STATE_FILE` | `./state/playlists.json` | File in cui sono salvate le playlist |
 | `ADDON_SECRET` | — | **Obbligatoria.** Segmento segreto dell'URL dell'addon: almeno 16 caratteri, solo lettere, cifre, `_` e `-` |
 | `API_SECRET` | — | **Obbligatoria.** Segreto richiesto dalla pagina di gestione e dall'API, almeno 16 caratteri |

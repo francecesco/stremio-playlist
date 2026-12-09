@@ -4,7 +4,9 @@ services:
     # Inoltra i segnali a Node, così l'arresto del container è immediato
     init: true
     ports:
-      - "10010:10010"
+      # Dentro il container la porta è sempre 10010; PORT, se impostata in
+      # .env, sceglie quella pubblicata sulla macchina.
+      - "${PORT:-10010}:10010"
     # Tutta la configurazione sta in .env (non versionato): vedi .env.example
     env_file: .env
     environment:

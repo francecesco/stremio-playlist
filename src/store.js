@@ -20,10 +20,44 @@ function readState(filePath) {
   } catch (err) {
     throw new Error(`Il file di stato ${filePath} non contiene JSON valido: ${err.message}`);
   }
-  if (!parsed || !Array.isArray(parsed.playlists) || !Number.isInteger(parsed.revision)) {
+  if (!parsed || !Array.isArray(parsed.playlists) || !Number.isInteger(parsed.revision) || parsed.revision < 0) {
     throw new Error(`Il file di stato ${filePath} ha una struttura inattesa`);
   }
+  const problem = findProblem(parsed.playlists);
+  if (problem) throw new Error(`Il file di stato ${filePath} contiene dati non validi: ${problem}`);
   return parsed;
+}
+
+const isText = (value) => typeof value === 'string' && value.length > 0;
+
+/**
+ * Controlla ogni playlist e ogni titolo. Una voce malformata farebbe fallire
+ * manifest e cataloghi a ogni richiesta: meglio fermarsi all'avvio, dicendo dove.
+ * @returns {string|null} la descrizione del primo problema, o null
+ */
+function findProblem(playlists) {
+  const ids = new Set();
+  for (const [p, playlist] of playlists.entries()) {
+    const where = `playlist ${p + 1}`;
+    if (!playlist || typeof playlist !== 'object' || Array.isArray(playlist)) return `${where} non è un oggetto`;
+    for (const field of ['id', 'name', 'theme', 'createdAt']) {
+      if (!isText(playlist[field])) return `${where}, campo "${field}" mancante o non testuale`;
+    }
+    if (ids.has(playlist.id)) return `${where}, id "${playlist.id}" già usato da un'altra playlist`;
+    ids.add(playlist.id);
+    if (!Array.isArray(playlist.items)) return `${where}, campo "items" non è una lista`;
+
+    for (const [i, item] of playlist.items.entries()) {
+      const at = `${where}, titolo ${i + 1}`;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return `${at} non è un oggetto`;
+      if (typeof item.imdbId !== 'string' || !/^tt\d+$/.test(item.imdbId)) return `${at}, campo "imdbId" non valido`;
+      if (item.type !== 'movie' && item.type !== 'series') return `${at}, campo "type" non valido`;
+      if (!isText(item.name)) return `${at}, campo "name" mancante o non testuale`;
+      if (item.year != null && !Number.isInteger(item.year)) return `${at}, campo "year" non è un numero intero`;
+      if (item.poster != null && typeof item.poster !== 'string') return `${at}, campo "poster" non testuale`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -38,8 +72,16 @@ function createStore(filePath) {
   function commit(next) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     // Scrittura atomica: un'interruzione a metà non lascia il file vero troncato.
+    // Il contenuto viene confermato su disco prima della sostituzione: senza,
+    // dopo un'interruzione di corrente il file vero potrebbe risultare vuoto.
     const tmp = `${filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    const fd = fs.openSync(tmp, 'w');
+    try {
+      fs.writeSync(fd, JSON.stringify(next, null, 2));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, filePath);
     state = next;
   }

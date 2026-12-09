@@ -25,7 +25,10 @@ function createSelector({ llm, tmdb, availability }) {
     /**
      * @returns {Promise<{name: string, items: import('./store').Item[]}>}
      * Lancia un errore con `code`: llm_failed, tmdb_failed,
-     * streaming_unreachable oppure too_few_titles.
+     * streaming_unreachable oppure too_few_titles. Un errore di TMDB su un
+     * singolo titolo non interrompe la scelta: quel titolo viene saltato.
+     * `tmdb_failed` esce solo se TMDB non risponde affatto, o se i titoli
+     * persi per i suoi errori sono quelli che mancano per arrivare al minimo.
      */
     async select(theme) {
       const { name, candidates, discover } = await llm.suggest(theme);
@@ -40,8 +43,25 @@ function createSelector({ llm, tmdb, availability }) {
       const seen = new Set();
       let checks = 0;
       let someoneResponded = false;
+      let resolved = 0; // ricerche su TMDB andate a buon fine, anche senza risultato
+      let tmdbFailures = 0;
+      let lastTmdbError = null;
 
       const streamingMute = () => checks >= UNREACHABLE_AFTER && !someoneResponded;
+      const tmdbMute = () => tmdbFailures >= UNREACHABLE_AFTER && resolved === 0;
+
+      async function resolve(candidate) {
+        try {
+          const item = await tmdb.resolve(candidate);
+          resolved += 1;
+          return item;
+        } catch (err) {
+          if (!err || err.code !== 'tmdb_failed') throw err;
+          tmdbFailures += 1;
+          lastTmdbError = err;
+          return null;
+        }
+      }
 
       // Un gruppo alla volta, nell'ordine ricevuto: ci si ferma appena
       // raggiunto il numero voluto, senza verificare i candidati restanti.
@@ -49,7 +69,7 @@ function createSelector({ llm, tmdb, availability }) {
         for (let i = 0; i < list.length && chosen.length < TARGET; i += CONCURRENCY) {
           const group = list.slice(i, i + CONCURRENCY);
           const kept = await Promise.all(group.map(async (candidate) => {
-            const item = await tmdb.resolve(candidate);
+            const item = await resolve(candidate);
             if (!item || seen.has(item.imdbId) || !accept(item)) return null;
             seen.add(item.imdbId);
 
@@ -60,17 +80,27 @@ function createSelector({ llm, tmdb, availability }) {
           }));
           chosen.push(...kept.filter(Boolean));
 
-          // Addon di streaming muti: inutile aspettare un timeout per ogni candidato.
-          if (streamingMute()) break;
+          // Addon di streaming o TMDB muti: inutile aspettare un timeout per ogni candidato.
+          if (streamingMute() || tmdbMute()) break;
         }
       }
 
       // Prima le scelte dell'LLM, che conosce il tema; il catalogo solo per
       // completare, e solo se serve.
       await consider(candidates, inPeriod);
-      if (discover && chosen.length < TARGET && !streamingMute()) {
-        await consider(await tmdb.discover(discover), () => true);
+      if (discover && chosen.length < TARGET && !streamingMute() && !tmdbMute()) {
+        let fromCatalog = [];
+        try {
+          fromCatalog = await tmdb.discover(discover);
+        } catch (err) {
+          // Il catalogo serve solo a completare: se i titoli già scelti
+          // bastano per una playlist, si va avanti senza.
+          if (!err || err.code !== 'tmdb_failed' || chosen.length < MINIMUM) throw err;
+        }
+        await consider(fromCatalog, () => true);
       }
+
+      if (tmdbMute()) throw lastTmdbError;
 
       // Nessuna risposta valida da nessun addon: il problema è lo streaming, non il tema.
       if (checks > 0 && !someoneResponded) {
@@ -78,6 +108,11 @@ function createSelector({ llm, tmdb, availability }) {
           'streaming_unreachable',
           'Gli addon di streaming non rispondono: impossibile verificare i titoli.',
         );
+      }
+      // Pochi titoli, ma quelli persi per errori di TMDB sarebbero bastati: il
+      // problema da segnalare è TMDB, non il tema.
+      if (chosen.length < MINIMUM && lastTmdbError && chosen.length + tmdbFailures >= MINIMUM) {
+        throw lastTmdbError;
       }
       if (chosen.length < MINIMUM) {
         throw selectionError(

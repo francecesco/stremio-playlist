@@ -164,12 +164,44 @@ test('nessun candidato trovato su TMDB → too_few_titles, nessuna verifica fatt
   assert.equal(log.check.length, 0);
 });
 
-test('errore tmdb_failed su un candidato → select fallisce con tmdb_failed', async () => {
+test('errore tmdb_failed su un solo candidato: quel titolo è saltato, la playlist si crea', async () => {
   const failure = Object.assign(new Error('TMDB non è raggiungibile.'), { code: 'tmdb_failed' });
   const { selector } = setup({
     resolve: async (c) => { if (c.title === 'Titolo 5') throw failure; return itemFor(c); },
   });
+  const { items } = await selector.select('natale');
+  assert.deepEqual(items.map(number), [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]);
+});
+
+test('TMDB che non risponde mai → tmdb_failed, senza provare tutti i candidati', async () => {
+  const failure = Object.assign(new Error('TMDB non è raggiungibile.'), { code: 'tmdb_failed' });
+  const { selector, log } = setup({ resolve: async () => { throw failure; } });
   await assert.rejects(selector.select('natale'), (err) => err === failure);
+  assert.equal(log.resolve.length, 6);
+  assert.deepEqual(log.check, []);
+});
+
+test('TMDB che fallisce spesso ma non sempre: si usano i titoli risolti', async () => {
+  const failure = Object.assign(new Error('TMDB ha risposto con un errore (HTTP 500).'), { code: 'tmdb_failed' });
+  const { selector } = setup({
+    resolve: async (c) => { if (Number(c.title.split(' ')[1]) % 2 === 0) throw failure; return itemFor(c); },
+  });
+  const { items } = await selector.select('natale');
+  assert.deepEqual(items.map(number), [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23]);
+});
+
+test('TMDB fallisce su tutti tranne pochi → tmdb_failed, non too_few_titles', async () => {
+  const failure = Object.assign(new Error('TMDB non è raggiungibile.'), { code: 'tmdb_failed' });
+  const { selector } = setup({
+    resolve: async (c) => { if (c.title !== 'Titolo 1') throw failure; return itemFor(c); },
+  });
+  await assert.rejects(selector.select('natale'), { code: 'tmdb_failed' });
+});
+
+test('un errore imprevisto nella ricerca di un titolo interrompe la creazione', async () => {
+  const bug = new TypeError('imprevisto');
+  const { selector } = setup({ resolve: async () => { throw bug; } });
+  await assert.rejects(selector.select('natale'), (err) => err === bug);
 });
 
 test('errore llm_failed → passa invariato, TMDB mai chiamato', async () => {
@@ -203,7 +235,7 @@ function discovered(n, year = 2026) {
   }));
 }
 
-function setupDiscover({ fromLlm, fromCatalog = discovered(20), discover = DISCOVER }) {
+function setupDiscover({ fromLlm, fromCatalog = discovered(20), discover = DISCOVER, catalogError }) {
   const log = { check: [] };
   const filters = [];
   const llm = {
@@ -213,6 +245,7 @@ function setupDiscover({ fromLlm, fromCatalog = discovered(20), discover = DISCO
     resolve: async (candidate) => itemFor(candidate),
     discover: async (filter) => {
       filters.push(filter);
+      if (catalogError) throw catalogError;
       return fromCatalog;
     },
   };
@@ -278,4 +311,16 @@ test('un titolo presente sia nel modello sia nel catalogo compare una volta sola
 test('catalogo vuoto e modello senza titoli → too_few_titles', async () => {
   const { selector } = setupDiscover({ fromLlm: [], fromCatalog: [] });
   await assert.rejects(selector.select('horror del 2026'), { code: 'too_few_titles' });
+});
+
+test('catalogo non raggiungibile ma titoli del modello sufficienti: la playlist si crea lo stesso', async () => {
+  const fromLlm = candidates(6).map((c) => ({ ...c, year: 2026 }));
+  const { selector } = setupDiscover({ fromLlm, catalogError: Object.assign(new Error('TMDB giù'), { code: 'tmdb_failed' }) });
+  assert.deepEqual((await selector.select('horror del 2026')).items.map(number), [1, 2, 3, 4, 5, 6]);
+});
+
+test('catalogo non raggiungibile e titoli del modello insufficienti → tmdb_failed', async () => {
+  const failure = Object.assign(new Error('TMDB giù'), { code: 'tmdb_failed' });
+  const { selector } = setupDiscover({ fromLlm: [], catalogError: failure });
+  await assert.rejects(selector.select('horror del 2026'), (err) => err === failure);
 });

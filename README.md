@@ -197,6 +197,161 @@ Gli errori hanno la forma `{"error": "<codice>", "message": "<spiegazione>"}`:
 | 502 | `llm_failed`, `tmdb_failed` | Il modello linguistico o TMDB non hanno risposto, o la risposta del modello non era utilizzabile |
 | 503 | `streaming_unreachable` | Nessun addon di streaming ha risposto |
 
+## Home Assistant
+
+Le playlist si possono creare ed eliminare da Home Assistant, che chiama l'API
+del servizio. Negli esempi `<indirizzo>` è l'indirizzo del servizio: quello in
+rete locale (`http://<ip>:10010`) se Home Assistant è sulla stessa rete,
+altrimenti quello pubblico.
+
+In `secrets.yaml`, con il valore di `API_SECRET`:
+
+```yaml
+playlist_api_auth: "Bearer <API_SECRET>"
+```
+
+In `configuration.yaml`:
+
+```yaml
+rest_command:
+  playlist_crea:
+    url: "<indirizzo>/api/playlists"
+    method: post
+    headers:
+      Authorization: !secret playlist_api_auth
+    content_type: "application/json"
+    payload: '{{ {"tema": tema} | tojson }}'
+    timeout: 120
+  playlist_elenco:
+    url: "<indirizzo>/api/playlists"
+    method: get
+    headers:
+      Authorization: !secret playlist_api_auth
+    timeout: 20
+  playlist_elimina:
+    url: "<indirizzo>/api/playlists/{{ id }}"
+    method: delete
+    headers:
+      Authorization: !secret playlist_api_auth
+    timeout: 20
+```
+
+Il `timeout` della creazione va alzato: quello predefinito è di 10 secondi, e
+scegliere e verificare i titoli può richiederne di più.
+
+In `scripts.yaml`, due script che lasciano una notifica con l'esito. Il secondo
+cerca la playlist per nome, anche solo una parte:
+
+```yaml
+crea_playlist:
+  alias: Crea playlist a tema
+  icon: mdi:movie-open-plus
+  fields:
+    tema:
+      name: Tema
+      required: true
+      selector:
+        text:
+  sequence:
+    - action: rest_command.playlist_crea
+      data:
+        tema: "{{ tema }}"
+      response_variable: esito
+    - action: persistent_notification.create
+      data:
+        title: Playlist a tema
+        message: >-
+          {% if esito.status == 201 %}
+          Creata "{{ esito.content.name }}" con {{ esito.content['items'] | length }} titoli.
+          {{ esito.content.warning | default('') }}
+          {% else %}
+          Non creata: {{ esito.content.message | default('errore ' ~ esito.status) }}
+          {% endif %}
+
+elimina_playlist:
+  alias: Elimina playlist a tema
+  icon: mdi:movie-open-remove
+  fields:
+    nome:
+      name: Nome (anche solo una parte)
+      required: true
+      selector:
+        text:
+  sequence:
+    - action: rest_command.playlist_elenco
+      response_variable: elenco
+    - variables:
+        trovate: >-
+          {{ elenco.content | selectattr('name', 'search', nome, ignorecase=True) | map(attribute='id') | list }}
+    - if: "{{ trovate | length == 1 }}"
+      then:
+        - action: rest_command.playlist_elimina
+          data:
+            id: "{{ trovate[0] }}"
+        - action: persistent_notification.create
+          data:
+            title: Playlist a tema
+            message: 'Eliminata la playlist che contiene "{{ nome }}".'
+      else:
+        - action: persistent_notification.create
+          data:
+            title: Playlist a tema
+            message: >-
+              Nessuna eliminazione: "{{ nome }}" corrisponde a {{ trovate | length }} playlist.
+              Esistenti: {{ elenco.content | map(attribute='name') | join(', ') }}
+```
+
+Gli script si lanciano da **Impostazioni → Automazioni e scene → Script** o da
+un pulsante in plancia. Per ricevere l'esito sul telefono basta sostituire
+`persistent_notification.create` con il proprio servizio `notify.…`.
+
+### Comando vocale con Assist
+
+In `custom_sentences/it/playlist.yaml`:
+
+```yaml
+language: "it"
+intents:
+  CreaPlaylist:
+    data:
+      - sentences:
+          - "crea [una] playlist {tema}"
+          - "fammi [una] playlist {tema}"
+lists:
+  tema:
+    wildcard: true
+```
+
+In `configuration.yaml`:
+
+```yaml
+intent_script:
+  CreaPlaylist:
+    action:
+      - action: script.turn_on
+        target:
+          entity_id: script.crea_playlist
+        data:
+          variables:
+            tema: "{{ tema }}"
+    speech:
+      text: "Va bene, preparo la playlist {{ tema }}."
+```
+
+Assist risponde subito e la creazione prosegue in sottofondo; l'esito arriva
+con la notifica.
+
+## Aggiornare un'installazione
+
+Con il solo Docker basta `git pull` seguito da `docker compose up -d --build`:
+le playlist stanno nella cartella `state/`, che l'aggiornamento non tocca.
+
+La cartella `deploy/nas/`, con `update.sh` e `npm run deploy`, è una procedura
+più completa pensata per un NAS su cui `git` non è installato e Docker
+richiede `sudo`: scarica il codice con una chiave di sola lettura, ricostruisce
+il container e controlla che il servizio risponda. Non è necessaria per usare
+l'addon; i dettagli sono in [deploy/nas/README.md](deploy/nas/README.md).
+
 ## Sviluppo
 
 ```bash

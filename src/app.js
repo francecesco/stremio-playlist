@@ -7,10 +7,12 @@ const MAX_THEME_LENGTH = 200;
 const CATALOG_CACHE_SECONDS = 60;
 
 // Codici d'errore del selezionatore e stato HTTP con cui vengono restituiti.
+// Mai 502 o 504: Cloudflare ne sostituisce il corpo con una sua pagina, e il
+// messaggio per l'utente andrebbe perso.
 const SELECTION_ERROR_STATUS = {
   too_few_titles: 422,
-  llm_failed: 502,
-  tmdb_failed: 502,
+  llm_failed: 503,
+  tmdb_failed: 503,
   streaming_unreachable: 503,
 };
 

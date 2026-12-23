@@ -130,6 +130,28 @@ test('nome assente → tema con iniziale maiuscola; nome lungo → 40 caratteri'
   assert.equal((await lungo.llm.suggest('natale')).name.length, 40);
 });
 
+test('chiede un ragionamento breve: altrimenti può consumare tutti i token prima della risposta', async () => {
+  const { llm, calls } = llmWith(() => completion(WELL_FORMED));
+  await llm.suggest('natale');
+  assert.equal(calls[0].body.reasoning_effort, 'low');
+});
+
+test('HTTP 400 generico → riprova anche senza reasoning_effort, che non tutti i modelli accettano', async () => {
+  const { llm, calls } = llmWith((n) => (n === 1 ? new Response('non supportato', { status: 400 }) : completion(WELL_FORMED)));
+  await llm.suggest('natale');
+  assert.equal(calls.length, 2);
+  assert.equal('reasoning_effort' in calls[1].body, false);
+});
+
+test('HTTP 400 per JSON non valido → riprova senza response_format ma con ragionamento breve', async () => {
+  const invalid = () => new Response(JSON.stringify({ error: { code: 'json_validate_failed' } }), { status: 400 });
+  const { llm, calls } = llmWith((n) => (n === 1 ? invalid() : completion(WELL_FORMED)));
+  await llm.suggest('natale');
+  assert.equal(calls.length, 2);
+  assert.equal('response_format' in calls[1].body, false);
+  assert.equal(calls[1].body.reasoning_effort, 'low');
+});
+
 test('HTTP 400 → riprova una volta senza response_format', async () => {
   const { llm, calls } = llmWith((n) => (n === 1 ? new Response('non supportato', { status: 400 }) : completion(WELL_FORMED)));
   const result = await llm.suggest('natale');

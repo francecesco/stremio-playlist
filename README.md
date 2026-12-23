@@ -194,7 +194,7 @@ Gli errori hanno la forma `{"error": "<codice>", "message": "<spiegazione>"}`:
 | 413 | `too_large` | Richiesta troppo grande |
 | 422 | `too_few_titles` | Meno di 5 titoli disponibili per il tema |
 | 500 | `internal` | Errore imprevisto: la playlist non è stata creata |
-| 502 | `llm_failed`, `tmdb_failed` | Il modello linguistico o TMDB non hanno risposto, o la risposta del modello non era utilizzabile |
+| 503 | `llm_failed`, `tmdb_failed` | Il modello linguistico o TMDB non hanno risposto, o la risposta del modello non era utilizzabile |
 | 503 | `streaming_unreachable` | Nessun addon di streaming ha risposto |
 
 ## Home Assistant

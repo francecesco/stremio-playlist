@@ -225,12 +225,13 @@ test('seconda POST mentre la prima è in corso → 409 busy; dopo la fine della 
 test('dopo un errore del selezionatore il blocco viene rilasciato', async (t) => {
   const ctx = await start(t);
   ctx.select = async () => { throw selectionError('llm_failed', 'Il modello non risponde.'); };
-  assert.equal((await ctx.post({ tema: 'natale' })).status, 502);
+  assert.equal((await ctx.post({ tema: 'natale' })).status, 503);
   ctx.select = async (theme) => ({ name: capitalize(theme), items: [film] });
   assert.equal((await ctx.post({ tema: 'natale' })).status, 201);
 });
 
-for (const [code, status] of [['too_few_titles', 422], ['llm_failed', 502], ['tmdb_failed', 502], ['streaming_unreachable', 503]]) {
+// Mai 502 o 504: Cloudflare ne sostituisce il corpo e il messaggio andrebbe perso.
+for (const [code, status] of [['too_few_titles', 422], ['llm_failed', 503], ['tmdb_failed', 503], ['streaming_unreachable', 503]]) {
   test(`errore ${code} → ${status}, niente salvato`, async (t) => {
     const ctx = await start(t);
     ctx.select = async () => { throw selectionError(code, 'Messaggio per l’utente.'); };

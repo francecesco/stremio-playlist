@@ -109,7 +109,7 @@ function normalizeName(raw, theme) {
  * @param {{baseUrl: string, apiKey: string, model: string, fetch: typeof fetch, now?: () => Date}} options
  */
 function createLlm({ baseUrl, apiKey, model, fetch, now = () => new Date() }) {
-  async function request(theme, jsonMode) {
+  async function request(theme, { jsonMode, briefReasoning }) {
     const body = {
       model,
       messages: [
@@ -119,6 +119,9 @@ function createLlm({ baseUrl, apiKey, model, fetch, now = () => new Date() }) {
       ],
     };
     if (jsonMode) body.response_format = { type: 'json_object' };
+    // I token del ragionamento contano nel limite della risposta: senza un
+    // freno, su alcuni temi il modello li finisce prima di scrivere la lista.
+    if (briefReasoning) body.reasoning_effort = 'low';
 
     try {
       return await fetch(`${baseUrl}/chat/completions`, {
@@ -139,10 +142,16 @@ function createLlm({ baseUrl, apiKey, model, fetch, now = () => new Date() }) {
      * @returns {Promise<{name: string, candidates: {title: string, year: number|null, type: 'movie'|'series'}[], discover?: object}>}
      */
     async suggest(theme) {
-      let response = await request(theme, true);
-      // Non tutti i provider accettano response_format: in quel caso si riprova
-      // senza, e ci si affida alle istruzioni del prompt.
-      if (response.status === 400) response = await request(theme, false);
+      let response = await request(theme, { jsonMode: true, briefReasoning: true });
+      // Non tutti i provider accettano response_format e reasoning_effort: in
+      // quel caso si riprova senza, e ci si affida alle istruzioni del prompt.
+      // Se invece è il JSON generato a non essere valido, i parametri sono
+      // accettati e il ragionamento breve va mantenuto.
+      if (response.status === 400) {
+        const problem = await response.json().catch(() => null);
+        const briefReasoning = problem?.error?.code === 'json_validate_failed';
+        response = await request(theme, { jsonMode: false, briefReasoning });
+      }
       if (!response.ok) {
         throw llmError(`Il modello linguistico ha risposto con un errore (HTTP ${response.status}).`);
       }

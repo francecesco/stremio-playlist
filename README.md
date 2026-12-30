@@ -17,9 +17,16 @@ Cinemeta, gli stream dagli addon di streaming che hai già installato.
    tradotto in un ID IMDb; quelli non trovati vengono scartati.
 3. Ogni titolo viene chiesto agli addon di streaming configurati, con la stessa
    richiesta che farebbe Stremio. Resta in playlist solo se torna almeno uno
-   stream (per le serie si controlla il primo episodio).
+   stream in italiano (per le serie si controlla il primo episodio).
 4. Si tengono i primi 12 che superano tutti i controlli. Con meno di 5 la
    playlist non viene creata.
+
+La lingua si ricava dalla riga `Audio: …` che alcuni addon scrivono nella
+descrizione dello stream, per esempio `Audio: Italian · English`. Con `Audio:
+originale` il titolo passa se è una produzione italiana, o se compare
+nell'elenco indicato da `ITALIAN_CATALOG_URL`: l'audio incorporato nel video può
+essere anche il doppiaggio. Se l'addon non dichiara l'audio non c'è modo di
+saperlo, e il titolo viene tenuto.
 
 Il modello propone titoli a memoria, e la sua memoria si ferma a quando è stato
 addestrato: delle uscite più recenti non sa nulla. Per questo, quando il tema
@@ -65,9 +72,10 @@ basta per provare l'addon sull'app installata nella stessa macchina.
 | `LLM_MODEL` | — | Nome del modello |
 | `STREAM_ADDON_URLS` | — | Addon di streaming da interrogare, separati da virgola |
 | `STREAM_TIMEOUT_MS` | `20000` | Tempo massimo per ogni verifica di disponibilità |
+| `ITALIAN_CATALOG_URL` | — | Facoltativa. Elenco dei titoli disponibili in italiano: vedi [Addon di streaming](#addon-di-streaming) |
 | `STREMIO_AUTH_KEY` | — | Chiave di sessione dell'account Stremio: vedi [Quando si aggiornano le righe](#quando-si-aggiornano-le-righe) |
 
-Le sei da `TMDB_API_KEY` a `STREAM_TIMEOUT_MS` servono solo con `SELECTOR=real`. Per generare i due segreti:
+Quelle da `TMDB_API_KEY` a `ITALIAN_CATALOG_URL` servono solo con `SELECTOR=real`. Per generare i due segreti:
 `openssl rand -hex 16`.
 
 ### Modello linguistico: Gemini o Groq
@@ -92,6 +100,17 @@ STREAM_ADDON_URLS=https://stream.example.com/%7B%22lang%22%3A%22it%22%7D
 Se l'addon di streaming gira sulla stessa macchina conviene usare il suo
 indirizzo in rete locale. Per aggiungerne altri, separali con una virgola: un
 titolo passa se almeno uno di essi lo fornisce.
+
+Se la sorgente pubblica l'elenco dei titoli che ha in italiano, si può indicarlo
+in `ITALIAN_CATALOG_URL`. Deve essere un array JSON di oggetti con `imdb_id`;
+`{type}` nell'indirizzo diventa `movie` per i film e `tv` per le serie:
+
+```
+ITALIAN_CATALOG_URL=https://stream.example.com/list/{type}?lang=it
+```
+
+L'elenco si scarica solo quando serve e vale 12 ore. Se non è raggiungibile, i
+titoli con audio "originale" non italiani vengono scartati.
 
 ## Installazione in Stremio
 
@@ -192,7 +211,7 @@ Gli errori hanno la forma `{"error": "<codice>", "message": "<spiegazione>"}`:
 | 404 | `not_found` | Playlist inesistente |
 | 409 | `busy` | Un'altra creazione è in corso |
 | 413 | `too_large` | Richiesta troppo grande |
-| 422 | `too_few_titles` | Meno di 5 titoli disponibili per il tema |
+| 422 | `too_few_titles` | Meno di 5 titoli disponibili in italiano per il tema |
 | 500 | `internal` | Errore imprevisto: la playlist non è stata creata |
 | 503 | `llm_failed`, `tmdb_failed` | Il modello linguistico o TMDB non hanno risposto, o la risposta del modello non era utilizzabile |
 | 503 | `streaming_unreachable` | Nessun addon di streaming ha risposto |

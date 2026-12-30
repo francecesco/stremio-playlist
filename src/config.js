@@ -72,6 +72,7 @@ function loadConfig(env) {
     llmApiKey: '',
     llmModel: '',
     streamAddonUrls: [],
+    italianCatalogUrl: '',
   };
 
   if (config.selector === 'real') {
@@ -87,6 +88,12 @@ function loadConfig(env) {
       problems.push('STREAM_ADDON_URLS deve contenere solo indirizzi http(s)');
     } else {
       config.streamAddonUrls = urls.map((u) => u.replace(/\/+$/, ''));
+    }
+
+    config.italianCatalogUrl = value('ITALIAN_CATALOG_URL');
+    if (config.italianCatalogUrl
+      && !(isHttpUrl(config.italianCatalogUrl) && config.italianCatalogUrl.includes('{type}'))) {
+      problems.push('ITALIAN_CATALOG_URL deve essere un indirizzo http(s) che contiene {type}');
     }
   }
 

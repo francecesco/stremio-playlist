@@ -96,6 +96,7 @@ function createTmdb({ apiKey, fetch, now = () => new Date() }) {
         title: result[kind.nameField] || '',
         year: yearOf(result[kind.dateField]),
         poster: result.poster_path ? POSTER_BASE + result.poster_path : null,
+        originalLanguage: result.original_language ?? null,
       },
     }));
   }
@@ -118,8 +119,8 @@ function createTmdb({ apiKey, fetch, now = () => new Date() }) {
     },
 
     /**
-     * @param {{title: string, year: number|null, type: 'movie'|'series', tmdbId?: number, poster?: string|null}} candidate
-     * @returns {Promise<import('./store').Item|null>} null se non trovato o senza ID IMDb
+     * @param {{title: string, year: number|null, type: 'movie'|'series', tmdbId?: number, poster?: string|null, originalLanguage?: string|null}} candidate
+     * @returns {Promise<(import('./store').Item & {originalLanguage: string|null})|null>} null se non trovato o senza ID IMDb
      */
     async resolve(candidate) {
       const kind = KINDS[candidate.type];
@@ -128,7 +129,12 @@ function createTmdb({ apiKey, fetch, now = () => new Date() }) {
         const imdbId = await imdbIdOf(kind, candidate.tmdbId);
         if (!imdbId) return null;
         return {
-          imdbId, type: candidate.type, name: candidate.title, year: candidate.year, poster: candidate.poster ?? null,
+          imdbId,
+          type: candidate.type,
+          name: candidate.title,
+          year: candidate.year,
+          poster: candidate.poster ?? null,
+          originalLanguage: candidate.originalLanguage ?? null,
         };
       }
 
@@ -149,6 +155,7 @@ function createTmdb({ apiKey, fetch, now = () => new Date() }) {
         name: match[kind.nameField] || candidate.title,
         year: yearOf(match[kind.dateField]),
         poster: match.poster_path ? POSTER_BASE + match.poster_path : null,
+        originalLanguage: match.original_language ?? null,
       };
     },
   };

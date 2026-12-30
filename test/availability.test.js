@@ -129,3 +129,52 @@ test('un addon in errore e uno con uno stream → available true', async () => {
   });
   assert.deepEqual(await availability.check(FILM), { available: true, responded: true });
 });
+
+const INGLESE = { ...FILM, originalLanguage: 'en' };
+const ITALIANO = { ...FILM, originalLanguage: 'it' };
+const withAudio = (audio) => ({ ...STREAM, description: `Audio: ${audio}\nSubs: Italian · English` });
+
+for (const [description, item, stream, available] of [
+  ['tra le tracce c’è l’italiano', INGLESE, withAudio('Italian · English'), true],
+  ['italiano scritto in italiano, non per primo', INGLESE, withAudio('English · Italiano'), true],
+  ['solo altre lingue, anche se i sottotitoli sono in italiano', INGLESE, withAudio('English · French'), false],
+  ['audio originale di un film straniero', INGLESE, withAudio('originale'), false],
+  ['audio originale di un film italiano', ITALIANO, withAudio('originale'), true],
+  ['audio originale, lingua originale ignota', FILM, withAudio('originale'), false],
+  ['audio non sulla prima riga', INGLESE, { ...STREAM, description: 'S01E01\nAudio: English' }, false],
+  ['audio dichiarato in title invece che in description', INGLESE, { ...STREAM, title: 'Audio: English' }, false],
+  ['audio non dichiarato: resta il beneficio del dubbio', INGLESE, STREAM, true],
+]) {
+  test(`lingua, ${description} → available ${available}`, async () => {
+    const { availability } = availabilityWith({ 'http://a': () => streams([stream]) });
+    assert.deepEqual(await availability.check(item), { available, responded: true });
+  });
+}
+
+test('lingua: basta uno stream in italiano fra quelli di tutti gli addon', async () => {
+  const { availability, calls } = availabilityWith({
+    'http://a': () => streams([withAudio('English')]),
+    'http://b': () => streams([withAudio('English'), withAudio('Italian')]),
+  });
+  assert.deepEqual(await availability.check(INGLESE), { available: true, responded: true });
+  assert.equal(calls.length, 2);
+});
+
+for (const [description, audio, listed, available, lookups] of [
+  ['originale, ma nel catalogo italiano', 'originale', true, true, 1],
+  ['originale e fuori dal catalogo italiano', 'originale', false, false, 1],
+  ['italiano dichiarato: il catalogo non serve', 'Italian · English', false, true, 0],
+  ['solo altre lingue dichiarate: il catalogo non conta', 'English · French', true, false, 0],
+]) {
+  test(`catalogo italiano, audio ${description} → available ${available}`, async () => {
+    const asked = [];
+    const availability = createAvailability({
+      addonUrls: ['http://a'],
+      timeoutMs: 1000,
+      fetch: async () => streams([withAudio(audio), withAudio(audio)]),
+      italianCatalog: { has: async (item) => { asked.push(item.imdbId); return listed; } },
+    });
+    assert.deepEqual(await availability.check(INGLESE), { available, responded: true });
+    assert.equal(asked.length, lookups);
+  });
+}

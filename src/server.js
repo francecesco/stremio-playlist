@@ -6,6 +6,7 @@ const { createSelector } = require('./selector');
 const { createLlm } = require('./llm');
 const { createTmdb } = require('./tmdb');
 const { createAvailability } = require('./availability');
+const { createItalianCatalog } = require('./italian-catalog');
 const { createStremioAccount, syncAtStartup } = require('./stremio-account');
 
 function buildSelector(config) {
@@ -13,7 +14,14 @@ function buildSelector(config) {
   return createSelector({
     llm: createLlm({ baseUrl: config.llmBaseUrl, apiKey: config.llmApiKey, model: config.llmModel, fetch }),
     tmdb: createTmdb({ apiKey: config.tmdbApiKey, fetch }),
-    availability: createAvailability({ addonUrls: config.streamAddonUrls, timeoutMs: config.streamTimeoutMs, fetch }),
+    availability: createAvailability({
+      addonUrls: config.streamAddonUrls,
+      timeoutMs: config.streamTimeoutMs,
+      fetch,
+      italianCatalog: config.italianCatalogUrl
+        ? createItalianCatalog({ url: config.italianCatalogUrl, fetch, log: console.error })
+        : undefined,
+    }),
   });
 }
 

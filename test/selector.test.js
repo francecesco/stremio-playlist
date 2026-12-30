@@ -115,7 +115,7 @@ test('4 disponibili → too_few_titles con "4" nel messaggio', async () => {
   const { selector } = setup({ check: async (item) => ({ available: number(item) <= 4, responded: true }) });
   await assert.rejects(selector.select('natale'), (err) => {
     assert.equal(err.code, 'too_few_titles');
-    assert.equal(err.message, 'Solo 4 titoli disponibili per questo tema (ne servono almeno 5).');
+    assert.equal(err.message, 'Solo 4 titoli disponibili in italiano per questo tema (ne servono almeno 5).');
     return true;
   });
 });
@@ -323,4 +323,15 @@ test('catalogo non raggiungibile e titoli del modello insufficienti → tmdb_fai
   const failure = Object.assign(new Error('TMDB giù'), { code: 'tmdb_failed' });
   const { selector } = setupDiscover({ fromLlm: [], catalogError: failure });
   await assert.rejects(selector.select('horror del 2026'), (err) => err === failure);
+});
+
+test('la lingua originale arriva alla verifica ma non finisce nella playlist', async () => {
+  const seen = [];
+  const { selector } = setup({
+    resolve: async (c) => ({ ...itemFor(c), originalLanguage: 'it' }),
+    check: async (item) => { seen.push(item.originalLanguage); return { available: true, responded: true }; },
+  });
+  const { items } = await selector.select('natale');
+  assert.ok(seen.length > 0 && seen.every((language) => language === 'it'));
+  assert.ok(items.every((item) => !('originalLanguage' in item)));
 });

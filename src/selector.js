@@ -9,7 +9,7 @@ function selectionError(code, message) {
 
 /**
  * Sceglie i titoli di una playlist: candidati dall'LLM, risolti su TMDB e
- * tenuti solo se riproducibili sugli addon di streaming. Se il tema si può
+ * tenuti solo se riproducibili in italiano sugli addon di streaming. Se il tema si può
  * cercare per genere o periodo e i titoli dell'LLM non bastano (succede con le
  * uscite recenti, che il modello non conosce), gli altri arrivano dal
  * catalogo di TMDB.
@@ -76,7 +76,10 @@ function createSelector({ llm, tmdb, availability }) {
             checks += 1;
             const result = await availability.check(item);
             if (result.responded) someoneResponded = true;
-            return result.available ? item : null;
+            if (!result.available) return null;
+            // La lingua originale serve solo alla verifica: non fa parte della playlist.
+            const { originalLanguage, ...kept } = item;
+            return kept;
           }));
           chosen.push(...kept.filter(Boolean));
 
@@ -117,7 +120,7 @@ function createSelector({ llm, tmdb, availability }) {
       if (chosen.length < MINIMUM) {
         throw selectionError(
           'too_few_titles',
-          `Solo ${chosen.length} titoli disponibili per questo tema (ne servono almeno ${MINIMUM}).`,
+          `Solo ${chosen.length} titoli disponibili in italiano per questo tema (ne servono almeno ${MINIMUM}).`,
         );
       }
       return { name, items: chosen.slice(0, TARGET) };

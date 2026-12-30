@@ -22,8 +22,8 @@ function tmdbWith(routes) {
   return { tmdb: createTmdb({ apiKey: 'chiave-tmdb', fetch }), calls };
 }
 
-const HOME_ALONE = { id: 771, title: 'Mamma, ho perso l\'aereo', release_date: '1990-11-16', poster_path: '/abc.jpg' };
-const BREAKING_BAD = { id: 1396, name: 'Breaking Bad', first_air_date: '2008-01-20', poster_path: '/bb.jpg' };
+const HOME_ALONE = { id: 771, title: 'Mamma, ho perso l\'aereo', release_date: '1990-11-16', poster_path: '/abc.jpg', original_language: 'en' };
+const BREAKING_BAD = { id: 1396, name: 'Breaking Bad', first_air_date: '2008-01-20', poster_path: '/bb.jpg', original_language: 'en' };
 
 test('film: cerca in /search/movie con anno e lingua it-IT, poi legge external_ids', async () => {
   const { tmdb, calls } = tmdbWith({
@@ -37,6 +37,7 @@ test('film: cerca in /search/movie con anno e lingua it-IT, poi legge external_i
     name: 'Mamma, ho perso l\'aereo',
     year: 1990,
     poster: 'https://image.tmdb.org/t/p/w500/abc.jpg',
+    originalLanguage: 'en',
   });
   assert.equal(calls[0].url.origin, 'https://api.themoviedb.org');
   assert.deepEqual(calls[0].query, { api_key: 'chiave-tmdb', language: 'it-IT', query: 'Home Alone', year: '1990' });
@@ -56,6 +57,7 @@ test('serie: usa /search/tv e first_air_date_year, e il campo name', async () =>
     name: 'Breaking Bad',
     year: 2008,
     poster: 'https://image.tmdb.org/t/p/w500/bb.jpg',
+    originalLanguage: 'en',
   });
   assert.equal(calls[0].query.first_air_date_year, '2008');
   assert.equal('year' in calls[0].query, false);
@@ -177,8 +179,8 @@ test('discover film: genere, periodo, popolarità, niente contenuti per adulti',
   });
   const found = await tmdb.discover(filter({ types: ['movie'], genres: ['horror'], yearFrom: 2025, yearTo: 2025 }));
   assert.deepEqual(found, [
-    { tmdbId: 10, type: 'movie', title: 'Film Uno', year: 2026, poster: 'https://image.tmdb.org/t/p/w500/uno.jpg' },
-    { tmdbId: 11, type: 'movie', title: 'Film Due', year: null, poster: null },
+    { tmdbId: 10, type: 'movie', title: 'Film Uno', year: 2026, poster: 'https://image.tmdb.org/t/p/w500/uno.jpg', originalLanguage: null },
+    { tmdbId: 11, type: 'movie', title: 'Film Due', year: null, poster: null, originalLanguage: null },
   ]);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].query, {
@@ -220,7 +222,7 @@ test('discover serie: /discover/tv, generi delle serie e date di prima messa in 
   });
   const found = await tmdb.discover(filter({ types: ['series'], genres: ['science_fiction', 'crime'], yearFrom: 2025, yearTo: 2025, language: 'it' }));
   assert.deepEqual(found, [
-    { tmdbId: 20, type: 'series', title: 'Serie Uno', year: 2025, poster: 'https://image.tmdb.org/t/p/w500/s.jpg' },
+    { tmdbId: 20, type: 'series', title: 'Serie Uno', year: 2025, poster: 'https://image.tmdb.org/t/p/w500/s.jpg', originalLanguage: null },
   ]);
   assert.equal(calls[0].query.with_genres, '10765,80');
   assert.equal(calls[0].query['first_air_date.gte'], '2025-01-01');
@@ -256,6 +258,7 @@ test('resolve di un titolo arrivato da discover: nessuna ricerca, solo external_
   const item = await tmdb.resolve({ tmdbId: 10, type: 'movie', title: 'Film Uno', year: 2026, poster: 'https://image.tmdb.org/t/p/w500/uno.jpg' });
   assert.deepEqual(item, {
     imdbId: 'tt1234567', type: 'movie', name: 'Film Uno', year: 2026, poster: 'https://image.tmdb.org/t/p/w500/uno.jpg',
+    originalLanguage: null,
   });
   assert.deepEqual(calls.map((c) => c.path), ['/3/movie/10/external_ids']);
 });
@@ -263,4 +266,14 @@ test('resolve di un titolo arrivato da discover: nessuna ricerca, solo external_
 test('resolve di una serie arrivata da discover senza ID IMDb → null', async () => {
   const { tmdb } = discoverWith({ '/3/tv/20/external_ids': () => json({ imdb_id: null }) });
   assert.equal(await tmdb.resolve({ tmdbId: 20, type: 'series', title: 'S', year: null, poster: null }), null);
+});
+
+test('discover: i candidati portano la lingua originale, e resolve la conserva', async () => {
+  const { tmdb } = tmdbWith({
+    '/3/discover/movie': () => json({ results: [{ id: 10, title: 'Film Uno', original_language: 'it' }] }),
+    '/3/movie/10/external_ids': () => json({ imdb_id: 'tt1234567' }),
+  });
+  const [candidate] = await tmdb.discover({ types: ['movie'], genres: ['comedy'], yearFrom: null, yearTo: null, language: null });
+  assert.equal(candidate.originalLanguage, 'it');
+  assert.equal((await tmdb.resolve(candidate)).originalLanguage, 'it');
 });

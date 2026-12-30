@@ -74,3 +74,11 @@ test('STREMIO_AUTH_KEY è facoltativa: vuota se assente, senza spazi se presente
   assert.equal(loadConfig(base).stremioAuthKey, '');
   assert.equal(loadConfig({ ...base, STREMIO_AUTH_KEY: ' chiave \n' }).stremioAuthKey, 'chiave');
 });
+
+test('ITALIAN_CATALOG_URL è facoltativa, ma se c’è deve essere un indirizzo http(s) con {type}', () => {
+  assert.equal(loadConfig(valid).italianCatalogUrl, '');
+  const url = 'https://catalogo.example/list/{type}/?lang=it';
+  assert.equal(loadConfig({ ...valid, ITALIAN_CATALOG_URL: ` ${url} ` }).italianCatalogUrl, url);
+  assert.throws(() => loadConfig({ ...valid, ITALIAN_CATALOG_URL: 'https://catalogo.example/list' }), /ITALIAN_CATALOG_URL/);
+  assert.throws(() => loadConfig({ ...valid, ITALIAN_CATALOG_URL: 'ftp://x/{type}' }), /ITALIAN_CATALOG_URL/);
+});
